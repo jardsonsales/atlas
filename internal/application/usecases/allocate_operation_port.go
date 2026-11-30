@@ -20,7 +20,8 @@ func NewAllocateOperationPortUseCase(repo contracts.DomainConfigRepository) cont
 }
 
 // Execute returns the operation port already assigned to the domain, or the next free port
-// starting from 4000 based on every port currently stored.
+// starting from 4000 based on every port currently stored. Ports freed by a removed domain stay
+// reserved: allocation advances from the highest port ever handed out, never reusing one.
 func (uc *allocateOperationPortUseCase) Execute(ctx context.Context, domain string) (int, error) {
 	configs, err := uc.repo.FindAll(ctx)
 	if err != nil {
@@ -38,7 +39,15 @@ func (uc *allocateOperationPortUseCase) Execute(ctx context.Context, domain stri
 		used = append(used, config.OperationPort())
 	}
 
+	highWater, err := uc.repo.OperationPortHighWater(ctx)
+	if err != nil {
+		return 0, err
+	}
+
 	port := entities.NextOperationPort(used)
+	if highWater+1 > port {
+		port = highWater + 1
+	}
 	if port > entities.OperationPortMax {
 		return 0, entities.ErrOperationPortExhausted
 	}

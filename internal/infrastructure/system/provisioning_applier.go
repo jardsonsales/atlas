@@ -152,10 +152,20 @@ func (a *fsProvisioningApplier) validateAndReload(
 	if !a.runCommands {
 		return skippedStep("Web server reload", "sandbox mode: command not executed"), nil
 	}
+	return reloadWebServer(ctx, a.runner, config.WebServerKind())
+}
 
+// reloadWebServer runs the web server configuration test and reloads it through systemd. It is
+// shared by the provisioning applier and the domain remover. The command is chosen by the
+// detected web server kind; an unknown server has nothing to reload.
+func reloadWebServer(
+	ctx context.Context,
+	runner commandRunner,
+	kind entities.WebServerKind,
+) (entities.ProvisioningStep, error) {
 	var testArgs []string
 	var testBin, reloadUnit string
-	switch config.WebServerKind() {
+	switch kind {
 	case entities.WebServerNginx:
 		testBin, testArgs, reloadUnit = "nginx", []string{"-t"}, "nginx"
 	case entities.WebServerApache:
@@ -164,10 +174,10 @@ func (a *fsProvisioningApplier) validateAndReload(
 		return skippedStep("Web server reload", "no web server detected"), nil
 	}
 
-	if out, err := a.runner.Run(ctx, testBin, testArgs...); err != nil {
+	if out, err := runner.Run(ctx, testBin, testArgs...); err != nil {
 		return failedStep("Web server config test", commandDetail(out, err)), err
 	}
-	if out, err := a.runner.Run(ctx, "systemctl", "reload", reloadUnit); err != nil {
+	if out, err := runner.Run(ctx, "systemctl", "reload", reloadUnit); err != nil {
 		return failedStep("Web server reload", commandDetail(out, err)), err
 	}
 	return appliedStep("Web server reloaded", testBin+" -t && systemctl reload "+reloadUnit), nil

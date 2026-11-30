@@ -51,6 +51,7 @@ func main() {
 	systemdRenderer := rendering.NewSystemdRenderer()
 	provisioningApplier := system.NewProvisioningApplier(pathResolver)
 	serviceController := system.NewServiceController(pathResolver)
+	domainRemover := system.NewDomainRemover(pathResolver)
 
 	// 2. Application Layer (implements use case contracts)
 	detectWebServerUC := usecases.NewDetectWebServerUseCase(webServerProbe)
@@ -65,6 +66,7 @@ func main() {
 	renderProvisionUC := usecases.NewRenderProvisioningUseCase(vhostRenderer, systemdRenderer)
 	applyProvisionUC := usecases.NewApplyProvisioningUseCase(renderProvisionUC, provisioningApplier, getSettingsUC)
 	restartServiceUC := usecases.NewRestartDomainServiceUseCase(serviceController)
+	removeDomainUC := usecases.NewRemoveDomainUseCase(domainRemover, configRepo)
 
 	// Non-interactive restart (used by deploy pipelines) short-circuits the TUI.
 	if *restartDomain != "" {
@@ -85,6 +87,7 @@ func main() {
 		renderProvisionUC,
 		allocatePortUC,
 		applyProvisionUC,
+		removeDomainUC,
 		getSettingsUC,
 		saveSettingsUC,
 	)

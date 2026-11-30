@@ -49,6 +49,10 @@ type RootModel struct {
 	applying          bool
 	applyResult       *entities.ProvisioningResult
 	applyError        string
+	confirmingRemove  bool
+	removing          bool
+	removeResult      *entities.ProvisioningResult
+	removeError       string
 	webServer         *entities.WebServer
 	pathResolver      contracts.PathResolver
 	auditDomainUC     contracts.AuditDomainUseCase
@@ -57,6 +61,7 @@ type RootModel struct {
 	renderProvisionUC contracts.RenderProvisioningUseCase
 	allocatePortUC    contracts.AllocateOperationPortUseCase
 	applyProvisionUC  contracts.ApplyProvisioningUseCase
+	removeDomainUC    contracts.RemoveDomainUseCase
 	getSettingsUC     contracts.GetSettingsUseCase
 	saveSettingsUC    contracts.SaveSettingsUseCase
 	phase             phase
@@ -75,6 +80,7 @@ func NewRootModel(
 	renderProvisionUC contracts.RenderProvisioningUseCase,
 	allocatePortUC contracts.AllocateOperationPortUseCase,
 	applyProvisionUC contracts.ApplyProvisioningUseCase,
+	removeDomainUC contracts.RemoveDomainUseCase,
 	getSettingsUC contracts.GetSettingsUseCase,
 	saveSettingsUC contracts.SaveSettingsUseCase,
 ) *RootModel {
@@ -89,6 +95,7 @@ func NewRootModel(
 		renderProvisionUC: renderProvisionUC,
 		allocatePortUC:    allocatePortUC,
 		applyProvisionUC:  applyProvisionUC,
+		removeDomainUC:    removeDomainUC,
 		getSettingsUC:     getSettingsUC,
 		saveSettingsUC:    saveSettingsUC,
 		phase:             phaseSystemCheck,
@@ -121,6 +128,20 @@ func (m *RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			var cmd tea.Cmd
 			m.settingsForm, cmd = m.settingsForm.Update(msg)
 			return m, cmd
+		}
+		// While the removal confirmation is pending, only y/n (or esc) are honoured.
+		if m.confirmingRemove {
+			switch msg.String() {
+			case "y", "Y":
+				m.confirmingRemove = false
+				m.removing = true
+				m.removeResult = nil
+				m.removeError = ""
+				return m, actions.RemoveDomainAction(m.ctx, m.removeDomainUC, m.selectedDomain, m.webServerKind())
+			case "n", "N", "esc":
+				m.confirmingRemove = false
+			}
+			return m, nil
 		}
 		switch msg.String() {
 		case "q":
@@ -158,6 +179,13 @@ func (m *RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.applyError = ""
 				return m, actions.ApplyProvisioningAction(m.ctx, m.applyProvisionUC, m.savedConfig)
 			}
+		case "d":
+			if m.selectedDomain != nil && m.phase == phaseDomain && !m.removing {
+				m.confirmingRemove = true
+				m.removeResult = nil
+				m.removeError = ""
+				return m, nil
+			}
 		}
 
 	case actions.DomainSelectedMsg:
@@ -170,6 +198,10 @@ func (m *RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applying = false
 		m.applyResult = nil
 		m.applyError = ""
+		m.confirmingRemove = false
+		m.removing = false
+		m.removeResult = nil
+		m.removeError = ""
 		m.phase = phaseDomain
 		return m, tea.Batch(
 			actions.AuditDomainAction(m.ctx, m.auditDomainUC, msg.Domain, m.webServer),
@@ -242,8 +274,35 @@ func (m *RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applying = false
 		m.applyResult = nil
 		m.applyError = ""
+		m.confirmingRemove = false
+		m.removing = false
+		m.removeResult = nil
+		m.removeError = ""
 		m.phase = phaseSelector
 		return m, nil
+
+	case actions.DomainRemovedMsg:
+		m.removing = false
+		m.removeResult = msg.Result
+		if msg.Err != nil {
+			m.removeError = msg.Err.Error()
+			return m, nil
+		}
+		// The domain folder is gone: drop the selection and rescan /var/www.
+		m.selectedDomain = nil
+		m.audit = nil
+		m.auditError = ""
+		m.auditing = false
+		m.savedConfig = nil
+		m.configError = ""
+		m.applying = false
+		m.applyResult = nil
+		m.applyError = ""
+		m.confirmingRemove = false
+		m.removeResult = nil
+		m.removeError = ""
+		m.phase = phaseSelector
+		return m, m.selector.Init()
 
 	case actions.SystemCheckConfirmedMsg:
 		m.phase = phaseSelector
@@ -287,7 +346,7 @@ func (m *RootModel) View() string {
 		b.WriteString(m.settingsForm.View())
 	case m.selectedDomain != nil:
 		b.WriteString(m.renderSelectedDomain() + "\n")
-		b.WriteString(styles.FooterText.Render("• [c] Configure  • [a] Apply plan  • [b / backspace] Switch domain  • [q / ctrl+c] Quit"))
+		b.WriteString(styles.FooterText.Render("• [c] Configure  • [a] Apply plan  • [d] Remove domain  • [b / backspace] Switch domain  • [q / ctrl+c] Quit"))
 	default:
 		b.WriteString(m.selector.View() + "\n")
 		b.WriteString(styles.FooterText.Render("• [↑/↓ or j/k] Navigate  • [/] Filter  • [r] Rescan  • [enter] Select  • [s] Settings  • [q] Quit"))
@@ -357,8 +416,17 @@ func (m *RootModel) renderSelectedDomain() string {
 	content += "\n" + m.renderAudit()
 	content += "\n" + m.renderConfigSummary()
 	content += "\n" + m.renderApply()
+	content += "\n" + m.renderRemoval()
 
 	return styles.SuccessBox.Render(content)
+}
+
+// webServerKind returns the detected web server kind, or NONE when no server was found.
+func (m *RootModel) webServerKind() entities.WebServerKind {
+	if m.webServer == nil {
+		return entities.WebServerNone
+	}
+	return m.webServer.Kind()
 }
 
 // renderAudit renders the domain provisioning checklist (readiness, vhost, active state, HTTPS).
@@ -510,4 +578,41 @@ func applyLine(step entities.ProvisioningStep) string {
 		style.Render(step.Label()),
 		styles.HeaderSubtitle.Render(step.Detail()),
 	)
+}
+
+// renderRemoval renders the domain teardown: the confirmation prompt, the progress state and the
+// per-step outcome (systemd unit, vhost, TLS certificate, /var/www folder).
+func (m *RootModel) renderRemoval() string {
+	var b strings.Builder
+
+	b.WriteString(styles.HeaderTitle.Render("  Remove") + "\n\n")
+
+	switch {
+	case m.confirmingRemove:
+		b.WriteString(styles.ErrorBanner.Render(
+			"  ⚠ Irreversible: deletes the systemd unit, vhost, TLS certificate and the /var/www folder.") + "\n")
+		b.WriteString(styles.HeaderSubtitle.Render("  Press [y] to confirm or [n / esc] to cancel.") + "\n")
+		return b.String()
+
+	case m.removing:
+		b.WriteString(styles.HeaderSubtitle.Render("  Removing domain (systemd + vhost + TLS + folder)...") + "\n")
+		return b.String()
+	}
+
+	if m.removeError != "" {
+		b.WriteString(styles.ErrorBanner.Render("  ⚠ "+m.removeError) + "\n")
+	}
+
+	if m.removeResult == nil {
+		if m.removeError == "" {
+			b.WriteString(styles.HeaderSubtitle.Render("  Press [d] to remove this domain from the host.") + "\n")
+		}
+		return b.String()
+	}
+
+	for _, step := range m.removeResult.Steps() {
+		b.WriteString(applyLine(step))
+	}
+
+	return b.String()
 }

@@ -44,3 +44,29 @@ type ProvisioningApplier interface {
 type ApplyProvisioningUseCase interface {
 	Execute(ctx context.Context, config *entities.DomainConfig) (*entities.ProvisioningResult, error)
 }
+
+// DomainRemover tears a provisioned domain down completely: it stops, disables and removes the
+// backend systemd unit (when one is installed), removes the vhost and its sites-enabled
+// symlink, reloads the web server, removes the TLS certificate files and deletes the
+// /var/www/<domain> folder. Every path is resolved through the PathResolver sandbox and every
+// external command runs without a shell (reported as a skipped step in the development
+// sandbox, where the files are still removed from the fake root).
+type DomainRemover interface {
+	Remove(
+		ctx context.Context,
+		domain string,
+		webServerKind entities.WebServerKind,
+	) (*entities.ProvisioningResult, error)
+}
+
+// RemoveDomainUseCase defines the use case contract for removing a domain from the host: it
+// tears down the host artifacts (systemd unit, vhost, TLS certificate, /var/www folder) and
+// drops the domain's saved configuration. The operation port the domain had used stays reserved
+// so it is never handed out again.
+type RemoveDomainUseCase interface {
+	Execute(
+		ctx context.Context,
+		domainName string,
+		webServerKind entities.WebServerKind,
+	) (*entities.ProvisioningResult, error)
+}

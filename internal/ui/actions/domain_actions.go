@@ -36,6 +36,14 @@ type DomainAuditErrorMsg struct {
 	Err error
 }
 
+// DomainRemovedMsg is dispatched when a domain has been removed from the host. Result carries
+// the per-step teardown outcome (systemd, vhost, TLS certificate, /var/www folder) and Err is
+// set when any step failed.
+type DomainRemovedMsg struct {
+	Result *entities.ProvisioningResult
+	Err    error
+}
+
 // LoadDomainsAction executes the ListDomainsUseCase asynchronously via tea.Cmd.
 func LoadDomainsAction(ctx context.Context, uc contracts.ListDomainsUseCase) tea.Cmd {
 	return func() tea.Msg {
@@ -78,5 +86,19 @@ func AuditDomainAction(
 			return DomainAuditErrorMsg{Err: err}
 		}
 		return DomainAuditedMsg{Audit: audit}
+	}
+}
+
+// RemoveDomainAction executes the RemoveDomainUseCase asynchronously via tea.Cmd. It tears the
+// domain down on the host and drops its saved configuration.
+func RemoveDomainAction(
+	ctx context.Context,
+	uc contracts.RemoveDomainUseCase,
+	domain *entities.Domain,
+	webServerKind entities.WebServerKind,
+) tea.Cmd {
+	return func() tea.Msg {
+		result, err := uc.Execute(ctx, domain.Name(), webServerKind)
+		return DomainRemovedMsg{Result: result, Err: err}
 	}
 }

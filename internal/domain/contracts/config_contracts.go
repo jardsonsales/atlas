@@ -15,6 +15,12 @@ type DomainConfigRepository interface {
 	FindAll(ctx context.Context) ([]*entities.DomainConfig, error)
 	FindByDomain(ctx context.Context, domain string) (*entities.DomainConfig, error)
 	Save(ctx context.Context, config *entities.DomainConfig) error
+	// Delete removes the saved configuration of a domain. It is idempotent: deleting a domain
+	// that has no saved configuration is not an error.
+	Delete(ctx context.Context, domain string) error
+	// OperationPortHighWater returns the highest operation port ever handed out. A port freed by
+	// a removed domain stays reserved (never reused) so allocation keeps advancing sequentially.
+	OperationPortHighWater(ctx context.Context) (int, error)
 }
 
 // VHostRenderer renders the web server vhost file for a domain configuration.

@@ -24,6 +24,9 @@ const (
 type domainConfigFile struct {
 	Version int               `json:"version"`
 	Domains []domainConfigDTO `json:"domains"`
+	// OperationPortHighWater is the highest operation port ever handed out. It is kept after a
+	// domain is removed so a freed port is never reused and allocation keeps advancing.
+	OperationPortHighWater int `json:"operationPortHighWater,omitempty"`
 }
 
 // domainConfigDTO mirrors entities.DomainConfig without exposing the entity internals.
@@ -125,6 +128,47 @@ func (r *fsDomainConfigRepository) Save(_ context.Context, config *entities.Doma
 	file.Version = configFileVersion
 
 	return r.persist(file)
+}
+
+// Delete removes the saved configuration of a domain, bumping the operation-port high-water mark
+// so the port the removed domain had used is never handed out again. Deleting a domain that has
+// no saved configuration is a no-op (idempotent).
+func (r *fsDomainConfigRepository) Delete(_ context.Context, domain string) error {
+	file, err := r.load()
+	if err != nil {
+		return err
+	}
+
+	kept := make([]domainConfigDTO, 0, len(file.Domains))
+	removed := false
+	for _, dto := range file.Domains {
+		if dto.Domain == domain {
+			removed = true
+			if dto.OperationPort > file.OperationPortHighWater {
+				file.OperationPortHighWater = dto.OperationPort
+			}
+			continue
+		}
+		kept = append(kept, dto)
+	}
+	if !removed {
+		return nil
+	}
+
+	file.Domains = kept
+	file.Version = configFileVersion
+
+	return r.persist(file)
+}
+
+// OperationPortHighWater returns the highest operation port ever handed out, so a port freed by
+// a removed domain is never reused.
+func (r *fsDomainConfigRepository) OperationPortHighWater(_ context.Context) (int, error) {
+	file, err := r.load()
+	if err != nil {
+		return 0, err
+	}
+	return file.OperationPortHighWater, nil
 }
 
 // load reads domains.json, tolerating a missing file (empty store) and defaulting the version.
