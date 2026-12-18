@@ -78,19 +78,6 @@ Traffic flows: `Internet → nginx/Apache (80/443) → http://127.0.0.1:<PORT> �
   DATABASE_URL=postgres://user:pass@localhost:5432/app
   ```
 
-- **`.atlas.json`** (optional) — all fields optional; defaults are inferred when absent:
-
-  ```json
-  {
-    "description": "Short human-readable description of the app",
-    "environment": "production",
-    "status": "ACTIVE"
-  }
-  ```
-
-  `status` is one of `ACTIVE`, `MAINTENANCE`, `INACTIVE`. Marker files in the domain folder
-  override it: `.maintenance` → `MAINTENANCE`, `.disabled` → `INACTIVE`.
-
 ## 4. Deploy pipeline
 
 **Before writing the pipeline, ask how artifacts will be delivered to production.** The
