@@ -14,3 +14,16 @@ location ~* ^/storage/assets/res/app\.chunk\..+\.(js|css)$ {
 
   In the future, Atlas will formalize its own deploy method with a standard mechanism to pull
   updates, so pipelines no longer need to choose a transport — update the skill accordingly then.
+
+- Domain backend logs in the TUI:
+  Add log inspection from Domain Detail (key binding(s)), covering **normal stdout/stderr** and
+  failures — not error-only. systemd collects both streams in the journal; expose them in a
+  scrollable view (`less -R` or a Bubble Tea log component with search / line wrap).
+  Prefer **two entry points** (or tabs) so operators can switch without juggling flags:
+  - **Output** — recent service log (`journalctl -u <domain>.service -n 80 --no-pager`, optional
+    `-o short-iso`), startup lines, request logs, `fmt.Print` / structured logging, etc.
+  - **Errors** — same unit filtered to elevated priority (`-p err` or `-p warning`) for crash
+    loops, panics, exit codes, permission denied, bind errors.
+  Follow the project with `Follow`/live tail only if it stays simple; default to a snapshot tail.
+  Use the same `commandRunner` contract as provisioning (fixed argv, no shell); sandbox mode
+  shows a stub or sample lines when the unit does not exist.
