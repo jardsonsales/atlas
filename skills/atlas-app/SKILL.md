@@ -1,6 +1,6 @@
 ---
 name: atlas-app
-description: Prepare an application and its deploy pipeline for a server managed by Atlas (terminal Domain Control Plane). Use when making an app Atlas-ready (PORT/.env contract, loopback binding, .env.example), adding .atlas.json metadata, choosing between reverse proxy and PHP/static models, or writing a deploy pipeline that detects the first deploy and ends with atlas --restart.
+description: Prepare an application and its deploy pipeline for a server managed by Atlas (terminal Domain Control Plane). Use when making an app Atlas-ready (PORT/.env contract, loopback binding, .env.example), choosing between reverse proxy and PHP/static models, or writing a deploy pipeline that detects the first deploy and ends with atlas --restart.
 ---
 
 # Atlas-ready application
@@ -43,10 +43,10 @@ Traffic flows: `Internet → nginx/Apache (80/443) → http://127.0.0.1:<PORT> �
   `/var/www/<domain>/.env` as `PORT=<port>`. It creates the file with just that line when
   missing and otherwise **only touches the `PORT` key**; every other entry and comment is
   preserved. Treat `PORT` as the single source of truth for the listening port.
-- The binary is the systemd entry point (`ExecStart`). Ship it **relative to the domain root**
-  (e.g. `bin/<app>`) or as an absolute path; Atlas resolves it to an absolute `ExecStart`
-  (no shell). The unit's `EnvironmentFile` defaults to the domain `.env`, so `PORT` and the
-  rest of the configuration reach the process.
+- The binary is the systemd entry point (`ExecStart`). Ship it at **`bin/main`**, relative to
+  the domain root; Atlas resolves it to an absolute `ExecStart` (no shell). The unit's
+  `EnvironmentFile` defaults to the domain `.env`, so `PORT` and the rest of the configuration
+  reach the process.
 - Atlas forwards `Host`, `X-Real-IP`, `X-Forwarded-Proto`, `X-Forwarded-For` and supports
   WebSocket upgrades. A standard HTTP server needs no extra proxy config. Only trust
   `X-Forwarded-*` when the operator enables the "Behind a proxy" option in Atlas.
@@ -57,8 +57,7 @@ Traffic flows: `Internet → nginx/Apache (80/443) → http://127.0.0.1:<PORT> �
 /var/www/<domain>/            # folder name == domain name (hostname-safe)
 ├── .env.example              # committed template of the runtime config  (you provide)
 ├── .env                      # real runtime config, incl. PORT            (human writes it)
-├── .atlas.json               # optional metadata                          (you may provide)
-├── bin/<app>                 # entry point binary (reverse proxy models)
+├── bin/main                  # entry point binary (reverse proxy models)
 └── public/                   # document root (static / PHP models)
 ```
 
@@ -145,8 +144,7 @@ Reverse proxy apps:
       confirm nothing listens on `0.0.0.0`).
 - [ ] `.env.example` is committed and documents every variable the app reads, including `PORT`.
 - [ ] `.env` is gitignored; no script, pipeline step or committed file generates the real `.env`.
-- [ ] Entry point path is relative to the domain root (e.g. `bin/<app>`) or absolute, and the
-      binary is executable.
+- [ ] Entry point is at `bin/main` (relative to the domain root) and the binary is executable.
 - [ ] Pipeline detects the first deploy via missing `.env` and ships only entry point +
       `.env.example` in that case.
 - [ ] Every subsequent deploy ends with `atlas --restart <domain>`; no direct `systemctl`,
