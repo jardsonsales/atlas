@@ -93,6 +93,12 @@ Traffic flows: `Internet → nginx/Apache (80/443) → http://127.0.0.1:<PORT> �
 
 ## 4. Deploy pipeline
 
+**Before writing the pipeline, ask how artifacts will be delivered to production.** The
+delivery mechanism is the programmer/DevOps's decision — never assume one. Ask, for example:
+"How will the CI/CD send the files to the server — rsync/scp directly from the workflow, a git
+pull on the server, a webhook that triggers the deploy, or something else?" The rules below
+apply regardless of the answer.
+
 Detect the first deploy by checking for `/var/www/<domain>/.env` — **absent means first deploy**:
 
 - **First deploy (`.env` missing):** ship **only the essential artifacts** — the entry point
